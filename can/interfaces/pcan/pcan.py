@@ -554,10 +554,11 @@ class PcanBus(BusABC):
 
             elif result & (PCAN_ERROR_BUSLIGHT | PCAN_ERROR_BUSHEAVY):
                 log.warning(self._get_formatted_error(result))
-                if result & ~(PCAN_ERROR_BUSLIGHT | PCAN_ERROR_BUSHEAVY) == 0 and not (
-                    pcan_msg.MSGTYPE
-                    & (PCAN_MESSAGE_STATUS.value | PCAN_MESSAGE_ERRFRAME.value)
-                ):
+                no_other_errors = (
+                    result & ~(PCAN_ERROR_BUSLIGHT | PCAN_ERROR_BUSHEAVY) == 0
+                )
+                is_status = pcan_msg.MSGTYPE & PCAN_MESSAGE_STATUS.value
+                if no_other_errors and not is_status:
                     # the bus state came with a received frame, keep the frame
                     break
 

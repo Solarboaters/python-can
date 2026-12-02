@@ -260,28 +260,49 @@ class TestPCANBus(unittest.TestCase):
 
     @parameterized.expand(
         [
-            ("buslight", PCAN_ERROR_BUSLIGHT),
-            ("busheavy", PCAN_ERROR_BUSHEAVY),
-            ("both", PCAN_ERROR_BUSLIGHT | PCAN_ERROR_BUSHEAVY),
+            (f"{name}_{fd}_{error_frame}", result, fd, error_frame)
+            for name, result in [
+                ("buslight", PCAN_ERROR_BUSLIGHT),
+                ("busheavy", PCAN_ERROR_BUSHEAVY),
+                ("both", PCAN_ERROR_BUSLIGHT | PCAN_ERROR_BUSHEAVY),
+            ]
+            for fd in (False, True)
+            for error_frame in (False, True)
         ]
     )
-    def test_recv_bus_load_flags_keep_the_frame(self, name, result):
-        data = (ctypes.c_ubyte * 8)(*range(8))
-        msg = TPCANMsg(ID=0xC0FFEF, LEN=8, MSGTYPE=PCAN_MESSAGE_EXTENDED, DATA=data)
-        self.mock_pcan.Read = Mock(return_value=(result, msg, TPCANTimestamp()))
+    def test_recv_bus_load_flags_keep_the_frame(self, name, result, fd, error_frame):
+        msgtype = (
+            PCAN_MESSAGE_ERRFRAME.value if error_frame else PCAN_MESSAGE_EXTENDED.value
+        )
+        if fd:
+            msg = TPCANMsgFD(
+                ID=0x123,
+                DLC=8,
+                MSGTYPE=msgtype | PCAN_MESSAGE_FD.value,
+                DATA=(ctypes.c_ubyte * 64)(*range(64)),
+            )
+            self.mock_pcan.ReadFD = Mock(return_value=(result, msg, TPCANTimestampFD()))
+        else:
+            msg = TPCANMsg(
+                ID=0x123,
+                LEN=8,
+                MSGTYPE=msgtype,
+                DATA=(ctypes.c_ubyte * 8)(*range(8)),
+            )
+            self.mock_pcan.Read = Mock(return_value=(result, msg, TPCANTimestamp()))
         self.mock_pcan.GetErrorText = Mock(return_value=(PCAN_ERROR_OK, b"bus load"))
-        self.bus = can.Bus(interface="pcan")
+        self.bus = can.Bus(interface="pcan", fd=fd)
 
         recv_msg = self.bus.recv(timeout=0)
         self.assertIsNotNone(recv_msg)
         self.assertEqual(recv_msg.arbitration_id, msg.ID)
-        self.assertSequenceEqual(recv_msg.data, msg.DATA)
-        self.assertFalse(recv_msg.is_error_frame)
+        self.assertSequenceEqual(recv_msg.data, list(msg.DATA)[:8])
+        self.assertEqual(recv_msg.is_error_frame, error_frame)
+        self.assertEqual(recv_msg.is_fd, fd)
 
     @parameterized.expand(
         [
             ("status", PCAN_ERROR_BUSHEAVY, PCAN_MESSAGE_STATUS.value),
-            ("error_frame", PCAN_ERROR_BUSHEAVY, PCAN_MESSAGE_ERRFRAME.value),
             (
                 "other_error",
                 PCAN_ERROR_BUSHEAVY | PCAN_ERROR_QOVERRUN,
