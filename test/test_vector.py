@@ -1295,3 +1295,44 @@ def xlCanReceive_chipstate(
     event.timeStamp = 0
     event.chanIndex = 2
     return 0
+
+
+@pytest.mark.parametrize("clock_jump", [-3600, 0, 3600])
+@pytest.mark.parametrize("use_events", [False, True])
+def test_receive_deadline_survives_wall_clock_change(
+    mock_xldriver, monkeypatch, clock_jump, use_events
+):
+    """A clock correction must neither expire nor extend a pending receive."""
+    with can.Bus(channel=0, interface="vector", _testing=True) as bus:
+        bus.event_handle = ctypes.c_long(1)  # simulated Windows event handle
+        elapsed = [0.0]
+        wall_offset = [0.0]
+        reads = []
+        waits = []
+
+        def empty_queue(*args):
+            reads.append(elapsed[0])
+            wall_offset[0] = clock_jump
+            if len(reads) > 10:
+                raise AssertionError("receive exceeded its elapsed-time budget")
+            raise VectorOperationError(
+                xldefine.XL_Status.XL_ERR_QUEUE_IS_EMPTY, "empty", "xlReceive"
+            )
+
+        def wait(*args):
+            waits.append(args[-1])
+            elapsed[0] += 0.01
+
+        monkeypatch.setattr(bus.xldriver, "xlReceive", empty_queue)
+        monkeypatch.setattr(canlib, "HAS_EVENTS", use_events)
+        monkeypatch.setattr(canlib, "WaitForSingleObject", wait)
+        monkeypatch.setattr(canlib.time, "sleep", wait)
+        monkeypatch.setattr(
+            canlib.time, "time", lambda: 1000 + elapsed[0] + wall_offset[0]
+        )
+        monkeypatch.setattr(canlib.time, "perf_counter", lambda: 100 + elapsed[0])
+        assert bus._recv_internal(0.025)[0] is None
+        assert len(reads) == 4
+        assert len(waits) == 3
+        if use_events:
+            assert all(0 <= timeout <= 25 for timeout in waits)

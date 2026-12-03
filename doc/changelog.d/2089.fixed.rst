@@ -1,0 +1,1 @@
+Vector receive deadlines now use a monotonic clock so system clock corrections do not expire or extend a pending receive.
