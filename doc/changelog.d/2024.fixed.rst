@@ -1,0 +1,2 @@
+Avoid exceptions in the Seeed Studio interface when the serial read times out
+while reading a frame header or trailer.
