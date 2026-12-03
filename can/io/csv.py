@@ -49,15 +49,13 @@ class CSVReader(TextIOMessageReader):
             return
 
         for line in self.file:
-            parts = line.strip().split(",")
-            if len(parts) < 7:
-                continue
-
-            # Unpack the standard 7 columns
+            parts = line.rstrip("\r\n").split(",")
+            if len(parts) not in (7, 8):
+                raise ValueError("Expected seven or eight CSV columns")
             timestamp, arbitration_id, extended, remote, error, dlc, data = parts[:7]
-
-            # Handle the optional 8th column (channel)
-            channel = parts[7] if len(parts) > 7 else 0
+            channel = None
+            if len(parts) == 8 and parts[7]:
+                channel = int(parts[7]) if parts[7].isdigit() else parts[7]
 
             yield Message(
                 timestamp=float(timestamp),
@@ -67,7 +65,7 @@ class CSVReader(TextIOMessageReader):
                 arbitration_id=int(arbitration_id, base=16),
                 dlc=int(dlc),
                 data=b64decode(data),
-                channel=int(channel),  # <--- Pass the channel here
+                channel=channel,
             )
 
         self.stop()
@@ -121,14 +119,15 @@ class CSVWriter(TextIOMessageWriter):
     def on_message_received(self, msg: Message) -> None:
         row = ",".join(
             [
-                repr(msg.timestamp),
+                repr(msg.timestamp),  # cannot use str() here because that is rounding
                 hex(msg.arbitration_id),
                 "1" if msg.is_extended_id else "0",
                 "1" if msg.is_remote_frame else "0",
                 "1" if msg.is_error_frame else "0",
                 str(msg.dlc),
                 b64encode(msg.data).decode("utf8"),
-                str(msg.channel),  # <--- Add this line
+                "" if msg.channel is None else str(msg.channel),
             ]
         )
-        self.file.write(row + "\n")
+        self.file.write(row)
+        self.file.write("\n")

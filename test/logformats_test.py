@@ -984,7 +984,7 @@ class TestCsvFileFormat(ReaderWriterTest):
             check_fd=False,
             test_append=True,
             check_comments=False,
-            preserves_channel=False,
+            preserves_channel=True,
             adds_default_channel=None,
         )
 
